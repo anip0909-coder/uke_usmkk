@@ -1535,7 +1535,10 @@
 
       const tahunOptions = ['Semua', ...Array.from(new Set(data.map(d=>d.Tahun))).filter(Boolean).sort((a,b)=>b-a)];
       const bulanOptions = ['Semua', ...SenaraiBulan];
-      const kontraktorOptions = ['Semua', ...Array.from(new Set(data.map(d=>d.Kontraktor))).filter(Boolean).sort()];
+      const kontraktorOptions = ['Semua', ...Array.from(new Set([
+        ...data.map(d => d.Kontraktor),
+        ...senarai.map(s => s.Kontraktor)
+      ].map(k => String(k || '').trim()))).filter(Boolean).sort()];
       const zonOptions = ['Semua', ...Array.from(new Set(data.map(d=>d.Zon))).filter(Boolean).sort()];
 
       // Senarai pilihan kontraktor untuk borang Tambah Rekod (daftar Tetapan + kontraktor sedia ada dalam data)
@@ -1652,11 +1655,13 @@
       const handleDelete = (rowNumber) => deleter(GID, rowNumber, setter, data);
       
       const handleAddSave = () => {
-         // Padanan berdasarkan Tahun & Bulan sahaja — rekod sedia ada pada bulan
-         // yang sama akan dikemaskini (tambah), bukan cipta baris baharu.
+         // Padanan berdasarkan Tahun + Bulan + Kontraktor + Zon — rekod yang sama akan
+         // dikemaskini (tambah); kontraktor/zon lain pada bulan sama dapat baris sendiri.
          const existingRecord = data.find(d => 
            String(d.Tahun) === String(addForm.Tahun) && 
-           String(d.Bulan).trim().toLowerCase() === String(addForm.Bulan).trim().toLowerCase()
+           String(d.Bulan).trim().toLowerCase() === String(addForm.Bulan).trim().toLowerCase() && 
+           String(d.Kontraktor).trim().toLowerCase() === String(addForm.Kontraktor).trim().toLowerCase() &&
+           String(d.Zon).trim().toLowerCase() === String(addForm.Zon).trim().toLowerCase()
          );
 
          if (existingRecord) {
@@ -1763,6 +1768,43 @@
               </ResponsiveContainer>
             </ChartCard>
           </div>
+
+          {senarai.length > 0 && (
+            <div className="mt-8 circuit-accent bg-white dark:bg-slate-900 p-4 rounded-xl shadow-sm border border-slate-100 dark:border-slate-800 print:hidden">
+              <h3 className="text-lg font-display font-semibold text-slate-700 dark:text-slate-200 mb-3">
+                Kontraktor Berdaftar <span className="font-mono-data text-volt-600 dark:text-volt-400">({senarai.length})</span>
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {senarai.map((s, i) => {
+                  const nama = String(s.Kontraktor || '').trim();
+                  const zon = String(s.Zon || '').trim();
+                  const rekod = data.filter(d =>
+                    String(d.Kontraktor).trim().toLowerCase() === nama.toLowerCase() &&
+                    String(d.Zon).trim().toLowerCase() === zon.toLowerCase()
+                  );
+                  const jumlahRM = rekod.reduce((a, d) => a + (Number(d['Jumlah RM']) || 0), 0);
+                  return (
+                    <div key={s._rowNumber || i} className="flex items-start justify-between gap-3 p-3 rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold truncate text-slate-800 dark:text-slate-100">{nama}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {zon} · {rekod.length > 0
+                            ? `${rekod.length} rekod · RM ${jumlahRM.toLocaleString('en-MY', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
+                            : 'Belum ada rekod'}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => { setAddForm({ ...addForm, Kontraktor: nama, Zon: zon || addForm.Zon }); setIsAddModalOpen(true); }}
+                        className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-md bg-volt-500/10 text-volt-700 dark:text-volt-300 hover:bg-volt-500/20 transition-colors"
+                      >
+                        + Rekod
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="mt-8 print:hidden">
             <div className="flex flex-wrap gap-4 bg-white dark:bg-gray-800 p-4 rounded-t-lg border-b dark:border-gray-700">
