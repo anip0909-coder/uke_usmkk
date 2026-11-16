@@ -131,7 +131,7 @@
     // =========================================================================
     // SANGAT PENTING: TUKAR URL INI KEPADA URL WEB APP APPS SCRIPT ANDA
     // =========================================================================
-    const APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbytiLV-DMFyvOVEjAXC0lnoMiuIy79-OkOlOCk_sEWuiO-mDWPZgd8EzAAxL54sPL4b/exec";
+    const APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbzVy4QZxURy_gBAmePw4WId3ZmlMKtzjX8wYGKwTitGYjtNyYVFHZf2x-g6nzOHuVFN/exec";
 
     const SenaraiBulan = ["Januari", "Februari", "Mac", "April", "Mei", "Jun", "Julai", "Ogos", "September", "Oktober", "November", "Disember"];
 
@@ -171,6 +171,7 @@
       const [dv3Data, setDv3Data] = useState([]);
       const [ppmData, setPpmData] = useState([]);
       const [kontraktorData, setKontraktorData] = useState([]);
+      const [senaraiKontraktor, setSenaraiKontraktor] = useState([]);
 
       const [settings, setSettings] = useState({
         systemName: "Dashboard Prestasi Kejuruteraan Elektrik",
@@ -207,6 +208,7 @@
           setDv3Data(result.dv3 || []);
           setPpmData(result.ppm || []);
           setKontraktorData(result.kon || []);
+          setSenaraiKontraktor(result.senarai || []);
           
         } catch (err) {
           console.error("Ralat mengambil data dari Apps Script:", err);
@@ -338,8 +340,8 @@
           case 'main': return <MainDashboard dv3={dv3Data} ppm={ppmData} kon={kontraktorData} colors={colors} setActiveTab={setActiveTab} />;
           case 'dv3': return <DV3Dashboard data={dv3Data} updater={updateSheetData} deleter={deleteSheetData} adder={addSheetData} setter={setDv3Data} colors={colors} />;
           case 'ppm': return <PPMDashboard data={ppmData} updater={updateSheetData} deleter={deleteSheetData} adder={addSheetData} setter={setPpmData} colors={colors} />;
-          case 'kontraktor': return <KontraktorDashboard data={kontraktorData} updater={updateSheetData} deleter={deleteSheetData} adder={addSheetData} setter={setKontraktorData} colors={colors} />;
-          case 'tetapan': return <Tetapan settings={settings} setSettings={setSettings} />;
+          case 'kontraktor': return <KontraktorDashboard data={kontraktorData} updater={updateSheetData} deleter={deleteSheetData} adder={addSheetData} setter={setKontraktorData} colors={colors} senarai={senaraiKontraktor} />;
+          case 'tetapan': return <Tetapan settings={settings} setSettings={setSettings} senarai={senaraiKontraktor} kontraktorData={kontraktorData} adder={addSheetData} setter={setSenaraiKontraktor} />;
           default: return null;
         }
       };
@@ -1506,7 +1508,7 @@
     // ==========================================
     // 4. KONTRAKTOR DASHBOARD TAB
     // ==========================================
-    const KontraktorDashboard = ({ data, updater, deleter, adder, setter, colors }) => {
+    const KontraktorDashboard = ({ data, updater, deleter, adder, setter, colors, senarai = [] }) => {
       const GID = 0; // GID bagi helaian Kontraktor
       
       const [filterTahun, setFilterTahun] = useState('Semua');
@@ -1535,6 +1537,17 @@
       const bulanOptions = ['Semua', ...SenaraiBulan];
       const kontraktorOptions = ['Semua', ...Array.from(new Set(data.map(d=>d.Kontraktor))).filter(Boolean).sort()];
       const zonOptions = ['Semua', ...Array.from(new Set(data.map(d=>d.Zon))).filter(Boolean).sort()];
+
+      // Senarai pilihan kontraktor untuk borang Tambah Rekod (daftar Tetapan + kontraktor sedia ada dalam data)
+      const kontraktorDaftar = Array.from(new Set([
+        ...senarai.map(s => String(s.Kontraktor || '').trim()),
+        ...data.map(d => String(d.Kontraktor || '').trim())
+      ])).filter(Boolean).sort((a, b) => a.localeCompare(b));
+
+      const handlePilihKontraktor = (nama) => {
+        const dalamSenarai = senarai.find(s => String(s.Kontraktor).trim() === nama);
+        setAddForm({ ...addForm, Kontraktor: nama, Zon: dalamSenarai && dalamSenarai.Zon ? dalamSenarai.Zon : addForm.Zon });
+      };
 
       const globalFiltered = useMemo(() => {
         return data.filter(d => {
@@ -1794,7 +1807,10 @@
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-semibold mb-1 text-slate-700 dark:text-slate-300">Kontraktor</label>
-                      <input type="text" value={addForm.Kontraktor} onChange={(e) => setAddForm({...addForm, Kontraktor: e.target.value})} className="w-full border rounded p-2 outline-none dark:bg-slate-700 dark:border-slate-600 focus:ring-2 focus:ring-blue-500" placeholder="Nama Kontraktor" />
+                      <select value={addForm.Kontraktor} onChange={(e) => handlePilihKontraktor(e.target.value)} className="w-full border rounded p-2 outline-none dark:bg-slate-700 dark:border-slate-600 focus:ring-2 focus:ring-blue-500">
+                        <option value="">-- Pilih Kontraktor --</option>
+                        {kontraktorDaftar.map(k => <option key={k} value={k}>{k}</option>)}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-sm font-semibold mb-1 text-slate-700 dark:text-slate-300">Zon</label>
@@ -1835,8 +1851,35 @@
     // ==========================================
     // 5. TETAPAN (SETTINGS) TAB
     // ==========================================
-    const Tetapan = ({ settings, setSettings }) => {
+    const Tetapan = ({ settings, setSettings, senarai = [], kontraktorData = [], adder, setter }) => {
+      const GID_SENARAI = 53709338; // GID bagi helaian Senarai Kontraktor
       const [formData, setFormData] = useState(settings);
+
+      // Pendaftaran kontraktor baharu
+      const [regNama, setRegNama] = useState('');
+      const [regZon, setRegZon] = useState('Kampus');
+      const [regBusy, setRegBusy] = useState(false);
+
+      const zonPilihan = Array.from(new Set([
+        'Kampus', 'Hospital',
+        ...kontraktorData.map(d => String(d.Zon || '').trim()),
+        ...senarai.map(s => String(s.Zon || '').trim())
+      ])).filter(Boolean);
+
+      const handleDaftarKontraktor = async () => {
+        const nama = regNama.trim();
+        if (!nama) { alert("Sila isi Nama Kontraktor."); return; }
+        const sudahAda = senarai.some(s =>
+          String(s.Kontraktor).trim().toLowerCase() === nama.toLowerCase() &&
+          String(s.Zon).trim().toLowerCase() === regZon.trim().toLowerCase()
+        );
+        if (sudahAda) { alert(`"${nama}" (${regZon}) sudah didaftarkan.`); return; }
+        if (!confirm(`Daftar kontraktor baharu?\n\nNama: ${nama}\nZon: ${regZon}`)) return;
+        setRegBusy(true);
+        await adder(GID_SENARAI, { Kontraktor: nama, Zon: regZon }, setter, senarai);
+        setRegNama('');
+        setRegBusy(false);
+      };
 
       const handleChange = (e) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -1906,6 +1949,65 @@
               
               <div className="mt-4 p-4 bg-green-50 dark:bg-gray-700/50 rounded-md text-sm text-green-800 dark:text-green-300">
                 <strong>Nota:</strong> Fail index.html anda telah berjaya dihubungkan ke Google Apps Script. Sebarang tindakan simpan/padam akan terus mengubah data di Google Sheets.
+              </div>
+            </div>
+          </div>
+
+          {/* DAFTAR KONTRAKTOR BAHARU */}
+          <div className="circuit-accent bg-white dark:bg-slate-900 rounded-lg shadow-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+              <h2 className="text-lg font-display font-semibold flex items-center">
+                <Icon name="Wrench" className="mr-2" /> Daftar Kontraktor Baharu
+              </h2>
+              <p className="text-xs text-slate-400 mt-1">Disimpan ke helaian "Senarai Kontraktor" dalam Google Sheet dan muncul dalam pilihan Tambah Rekod Kontraktor.</p>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2 space-y-1">
+                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Nama Kontraktor</label>
+                  <input
+                    type="text"
+                    value={regNama}
+                    onChange={(e) => setRegNama(e.target.value)}
+                    placeholder="Contoh: Syarikat Maju Sdn Bhd"
+                    className="w-full px-4 py-2 border rounded-md dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-volt-500/40 focus:border-volt-500 outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Zon</label>
+                  <select
+                    value={regZon}
+                    onChange={(e) => setRegZon(e.target.value)}
+                    className="w-full px-4 py-2 border rounded-md dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-volt-500/40 focus:border-volt-500 outline-none"
+                  >
+                    {zonPilihan.map(z => <option key={z} value={z}>{z}</option>)}
+                  </select>
+                </div>
+              </div>
+              <button
+                onClick={handleDaftarKontraktor}
+                disabled={regBusy}
+                className="w-full bg-gradient-to-r from-volt-600 to-volt-500 hover:from-volt-700 hover:to-volt-600 disabled:opacity-60 text-white font-bold py-2 px-4 rounded transition-all"
+              >
+                {regBusy ? 'Menyimpan...' : 'Daftar Kontraktor'}
+              </button>
+
+              <div className="pt-2">
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                  Kontraktor Berdaftar <span className="font-mono-data text-volt-600 dark:text-volt-400">({senarai.length})</span>
+                </p>
+                {senarai.length === 0 ? (
+                  <p className="text-sm text-slate-400 italic">Belum ada kontraktor didaftarkan.</p>
+                ) : (
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-md">
+                    {senarai.map((s, i) => (
+                      <li key={s._rowNumber || i} className="flex items-center justify-between px-4 py-2 text-sm">
+                        <span className="font-medium">{s.Kontraktor}</span>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">{s.Zon}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
           </div>
