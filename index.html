@@ -131,7 +131,7 @@
     // =========================================================================
     // SANGAT PENTING: TUKAR URL INI KEPADA URL WEB APP APPS SCRIPT ANDA
     // =========================================================================
-    const APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbzVy4QZxURy_gBAmePw4WId3ZmlMKtzjX8wYGKwTitGYjtNyYVFHZf2x-g6nzOHuVFN/exec";
+    const APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbytiLV-DMFyvOVEjAXC0lnoMiuIy79-OkOlOCk_sEWuiO-mDWPZgd8EzAAxL54sPL4b/exec";
 
     const SenaraiBulan = ["Januari", "Februari", "Mac", "April", "Mei", "Jun", "Julai", "Ogos", "September", "Oktober", "November", "Disember"];
 
@@ -588,7 +588,11 @@
                         </td>
                       ))}
                       <td className="px-4 py-2 flex justify-center space-x-2">
-                        {isEditing ? (
+                        {row._aggregated ? (
+                          <span className="text-[11px] text-slate-400 italic whitespace-nowrap" title="Pilih satu bulan pada penapis untuk edit atau padam rekod">
+                            {row._bilBulan} bulan · tapis bulan untuk edit
+                          </span>
+                        ) : isEditing ? (
                           <>
                             <button onClick={saveEdit} className="text-green-600 hover:text-green-800 p-1 bg-green-100 rounded-full dark:bg-green-900/30 dark:text-green-400" title="Simpan"><Icon name="Check" size={16}/></button>
                             <button onClick={() => setEditingId(null)} className="text-gray-600 hover:text-gray-800 p-1 bg-gray-200 rounded-full dark:bg-gray-600 dark:text-gray-300" title="Batal"><Icon name="X" size={16}/></button>
@@ -1577,6 +1581,33 @@
         });
       }, [data, tTahun, tBulan, tKon]);
 
+      // Gabung rekod mengikut Tahun + Kontraktor + Zon: jumlah semua bulan yang ditapis.
+      // Baris yang hanya mempunyai satu rekod mengekalkan _rowNumber supaya boleh diedit/dipadam;
+      // baris gabungan beberapa bulan ditanda _aggregated (edit/padam dimatikan).
+      const tableRows = useMemo(() => {
+        const groups = new Map();
+        tableFiltered.forEach(d => {
+          const key = [d.Tahun, String(d.Kontraktor).trim().toLowerCase(), String(d.Zon).trim().toLowerCase()].join('|');
+          if (!groups.has(key)) groups.set(key, { key, items: [] });
+          groups.get(key).items.push(d);
+        });
+        return Array.from(groups.values()).map(({ key, items }) => {
+          if (items.length === 1) return items[0];
+          const sum = (f) => items.reduce((a, r) => a + (Number(r[f]) || 0), 0);
+          return {
+            id: `agg-${key}`,
+            Tahun: items[0].Tahun,
+            Kontraktor: items[0].Kontraktor,
+            Zon: items[0].Zon,
+            'Jumlah Doket': sum('Jumlah Doket'),
+            'Jumlah RM': sum('Jumlah RM'),
+            'Tanggungan Tahun Sebelum RM': sum('Tanggungan Tahun Sebelum RM'),
+            _aggregated: true,
+            _bilBulan: items.length
+          };
+        });
+      }, [tableFiltered]);
+
       const metrics = {
         jumlahDoket: globalFiltered.reduce((acc, curr) => acc + (Number(curr['Jumlah Doket']) || 0), 0),
         jumlahRM: globalFiltered.reduce((acc, curr) => acc + (Number(curr['Jumlah RM']) || 0), 0),
@@ -1624,7 +1655,6 @@
 
       const columns = [
         { key: 'Tahun', label: 'Tahun', type: 'text', readOnly: true },
-        { key: 'Bulan', label: 'Bulan', type: 'text', readOnly: true },
         { key: 'Kontraktor', label: 'Kontraktor', type: 'text', readOnly: true },
         { key: 'Zon', label: 'Zon', type: 'text', readOnly: true },
         { key: 'Jumlah Doket', label: 'Jumlah Doket', type: 'number' },
@@ -1815,8 +1845,8 @@
             </div>
             <div className="-mt-6">
               <EditableTable 
-                title="Rekod Kontraktor (Pautan ke Google Sheet)" 
-                data={tableFiltered} 
+                title={`Rekod Kontraktor (${tBulan === 'Semua' ? 'Jumlah Semua Bulan' : tBulan})`} 
+                data={tableRows} 
                 columns={columns} 
                 onSave={handleSaveEdit} 
                 onDelete={handleDelete} 
