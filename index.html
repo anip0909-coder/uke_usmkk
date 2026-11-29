@@ -94,7 +94,7 @@
 
   <!-- Logik Aplikasi React (PENTING: Jangan gunakan data-presets="react,env" yang boleh menyebabkan ralat import) -->
   <script type="text/babel">
-    const { useState, useEffect, useMemo, useCallback } = React;
+    const { useState, useEffect, useMemo, useCallback, useRef } = React;
     const { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList } = window.Recharts;
 
     // --- Pengganti ikon lucide-react ---
@@ -121,6 +121,7 @@
         DollarSign: <svg {...svgProps}><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>,
         Bell: <svg {...svgProps}><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>,
         Maximize: <svg {...svgProps}><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>,
+        ChevronDown: <svg {...svgProps}><polyline points="6 9 12 15 18 9"/></svg>,
         ChevronRight: <svg {...svgProps}><polyline points="9 18 15 12 9 6"/></svg>,
         Clipboard: <svg {...svgProps}><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>,
         BarChart2: <svg {...svgProps}><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
@@ -131,7 +132,7 @@
     // =========================================================================
     // SANGAT PENTING: TUKAR URL INI KEPADA URL WEB APP APPS SCRIPT ANDA
     // =========================================================================
-    const APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbzVy4QZxURy_gBAmePw4WId3ZmlMKtzjX8wYGKwTitGYjtNyYVFHZf2x-g6nzOHuVFN/exec";
+    const APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbytiLV-DMFyvOVEjAXC0lnoMiuIy79-OkOlOCk_sEWuiO-mDWPZgd8EzAAxL54sPL4b/exec";
 
     const SenaraiBulan = ["Januari", "Februari", "Mac", "April", "Mei", "Jun", "Julai", "Ogos", "September", "Oktober", "November", "Disember"];
 
@@ -492,6 +493,55 @@
       </div>
     );
 
+    // Penapis bulan berkotak tanda. selected = tatasusunan nama bulan; kosong = semua bulan.
+    const MonthCheckboxFilter = ({ label = 'Bulan', selected, onChange }) => {
+      const [open, setOpen] = useState(false);
+      const ref = useRef(null);
+
+      useEffect(() => {
+        const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+        document.addEventListener('mousedown', close);
+        return () => document.removeEventListener('mousedown', close);
+      }, []);
+
+      const toggle = (b) => onChange(selected.includes(b) ? selected.filter(x => x !== b) : [...selected, b]);
+      const ringkasan = selected.length === 0 ? 'Semua bulan'
+        : selected.length === 1 ? selected[0]
+        : selected.length === SenaraiBulan.length ? 'Semua bulan (12)'
+        : `${selected.length} bulan dipilih`;
+
+      return (
+        <div className="flex flex-col min-w-[170px] relative" ref={ref}>
+          <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">{label}</label>
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            className="border rounded-lg px-3 py-1.5 text-sm bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-white outline-none focus:border-volt-500 focus:ring-2 focus:ring-volt-500/30 flex items-center justify-between gap-2 text-left"
+          >
+            <span className="truncate">{ringkasan}</span>
+            <Icon name="ChevronDown" size={14} />
+          </button>
+          {open && (
+            <div className="absolute top-full left-0 mt-1 z-30 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-2">
+              <div className="flex justify-between px-1 pb-2 mb-1 border-b border-slate-100 dark:border-slate-700 text-xs font-semibold">
+                <button type="button" onClick={() => onChange([...SenaraiBulan])} className="text-volt-600 dark:text-volt-400 hover:underline">Pilih Semua</button>
+                <button type="button" onClick={() => onChange([])} className="text-slate-500 dark:text-slate-400 hover:underline">Kosongkan</button>
+              </div>
+              <div className="max-h-64 overflow-y-auto">
+                {SenaraiBulan.map(b => (
+                  <label key={b} className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer text-sm">
+                    <input type="checkbox" checked={selected.includes(b)} onChange={() => toggle(b)} className="w-4 h-4 accent-cyan-600" />
+                    <span>{b}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-[10px] text-slate-400 italic px-1 pt-2">Tiada bulan ditanda = semua bulan dipapar.</p>
+            </div>
+          )}
+        </div>
+      );
+    };
+
     const FilterSelect = ({ label, value, options, onChange }) => (
       <div className="flex flex-col min-w-[150px]">
         <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">{label}</label>
@@ -589,8 +639,8 @@
                       ))}
                       <td className="px-4 py-2 flex justify-center space-x-2">
                         {row._aggregated ? (
-                          <span className="text-[11px] text-slate-400 italic whitespace-nowrap" title="Pilih satu bulan pada penapis untuk edit atau padam rekod">
-                            {row._bilBulan} bulan · tapis bulan untuk edit
+                          <span className="text-[11px] text-slate-400 italic whitespace-nowrap" title="Tanda satu bulan sahaja pada penapis untuk edit atau padam rekod">
+                            {row._bilBulan} bulan · tanda satu bulan untuk edit
                           </span>
                         ) : isEditing ? (
                           <>
@@ -1063,7 +1113,7 @@
       return (
         <div className="space-y-6 animate-fade-in">
           <div className="flex flex-wrap gap-4 bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
-            <div className="w-full text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Penapis Utama Dashboard (Carta & Metrik)</div>
+            <div className="w-full text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Penapis Prestasi Doket DV3 (Carta &amp; Metrik)</div>
             <FilterSelect label="Tahun" value={filterTahun} options={tahunOptions} onChange={setFilterTahun} />
             <FilterSelect label="Bulan Mula" value={filterBulanMula} options={bulanOptions} onChange={setFilterBulanMula} />
             <FilterSelect label="Bulan Akhir" value={filterBulanAkhir} options={bulanOptions} onChange={setFilterBulanAkhir} />
@@ -1356,7 +1406,7 @@
       return (
         <div className="space-y-6 animate-fade-in">
           <div className="flex flex-wrap gap-4 bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
-             <div className="w-full text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Penapis Utama Dashboard (Carta & Metrik)</div>
+             <div className="w-full text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Penapis Prestasi Penyenggaraan PPM (Carta &amp; Metrik)</div>
             <FilterSelect label="Tahun" value={filterTahun} options={tahunOptions} onChange={setFilterTahun} />
             <FilterSelect label="Bulan Mula" value={filterBulanMula} options={bulanOptions} onChange={setFilterBulanMula} />
             <FilterSelect label="Bulan Akhir" value={filterBulanAkhir} options={bulanOptions} onChange={setFilterBulanAkhir} />
@@ -1522,7 +1572,7 @@
       const [filterZon, setFilterZon] = useState('Semua');
 
       const [tTahun, setTTahun] = useState('Semua');
-      const [tBulan, setTBulan] = useState('Semua');
+      const [tBulanPilih, setTBulanPilih] = useState([]); // kosong = semua bulan
       const [tKon, setTKon] = useState('Semua');
 
       // Mod Tambah Rekod Kontraktor
@@ -1575,11 +1625,11 @@
       const tableFiltered = useMemo(() => {
         return data.filter(d => {
           const passTahun = tTahun === 'Semua' || String(d.Tahun) === String(tTahun);
-          const passBulan = tBulan === 'Semua' || String(d.Bulan).trim().toLowerCase() === String(tBulan).toLowerCase();
+          const passBulan = tBulanPilih.length === 0 || tBulanPilih.some(b => b.toLowerCase() === String(d.Bulan).trim().toLowerCase());
           const passKon = tKon === 'Semua' || String(d.Kontraktor).trim() === String(tKon).trim();
           return passTahun && passBulan && passKon;
         });
-      }, [data, tTahun, tBulan, tKon]);
+      }, [data, tTahun, tBulanPilih, tKon]);
 
       // Gabung rekod mengikut Tahun + Kontraktor + Zon: jumlah semua bulan yang ditapis.
       // Baris yang hanya mempunyai satu rekod mengekalkan _rowNumber supaya boleh diedit/dipadam;
@@ -1719,7 +1769,7 @@
       return (
         <div className="space-y-6 animate-fade-in">
           <div className="flex flex-wrap gap-4 bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
-            <div className="w-full text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Penapis Utama Dashboard (Carta & Metrik)</div>
+            <div className="w-full text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Penapis Prestasi Kontraktor (Carta &amp; Metrik)</div>
             <FilterSelect label="Tahun" value={filterTahun} options={tahunOptions} onChange={setFilterTahun} />
             <FilterSelect label="Bulan Mula" value={filterBulanMula} options={bulanOptions} onChange={setFilterBulanMula} />
             <FilterSelect label="Bulan Akhir" value={filterBulanAkhir} options={bulanOptions} onChange={setFilterBulanAkhir} />
@@ -1840,12 +1890,12 @@
             <div className="flex flex-wrap gap-4 bg-white dark:bg-gray-800 p-4 rounded-t-lg border-b dark:border-gray-700">
               <div className="w-full text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">Penapis Khusus Jadual Rekod Kontraktor</div>
               <FilterSelect label="Tahun" value={tTahun} options={tahunOptions} onChange={setTTahun} />
-              <FilterSelect label="Bulan" value={tBulan} options={bulanOptions} onChange={setTBulan} />
+              <MonthCheckboxFilter label="Bulan" selected={tBulanPilih} onChange={setTBulanPilih} />
               <FilterSelect label="Kontraktor" value={tKon} options={kontraktorOptions} onChange={setTKon} />
             </div>
             <div className="-mt-6">
               <EditableTable 
-                title={`Rekod Kontraktor (${tBulan === 'Semua' ? 'Jumlah Semua Bulan' : tBulan})`} 
+                title={`Rekod Kontraktor (${tBulanPilih.length === 0 ? 'Jumlah Semua Bulan' : tBulanPilih.length === 1 ? tBulanPilih[0] : 'Jumlah ' + tBulanPilih.length + ' Bulan Dipilih'})`} 
                 data={tableRows} 
                 columns={columns} 
                 onSave={handleSaveEdit} 
