@@ -182,7 +182,8 @@
       });
 
       // --- Fetch Data dari Google Apps Script API ---
-      const fetchData = useCallback(async () => {
+      const fetchData = useCallback(async (silent = false) => {
+        silent = silent === true; // elak event klik dianggap 'silent'
         if (!APPSCRIPT_URL || APPSCRIPT_URL.includes("MASUKKAN_URL")) {
            setError("Sila masukkan URL Web App Apps Script pada pembolehubah APPSCRIPT_URL di dalam fail index.html");
            setDv3Data(mockData.dv3); setPpmData(mockData.ppm); setKontraktorData(mockData.kon);
@@ -190,7 +191,7 @@
            return;
         }
         
-        setLoading(true);
+        if (!silent) setLoading(true);
         setError(null);
         
         try {
@@ -213,6 +214,7 @@
           
         } catch (err) {
           console.error("Ralat mengambil data dari Apps Script:", err);
+          if (silent) { return; } // segar semula senyap: kekalkan data semasa, jangan ganti dengan data demo
           setError("Gagal menyambung ke pangkalan data Google Sheets. Memaparkan data demo (Mock Data) untuk sementara waktu.");
           setDv3Data(mockData.dv3);
           setPpmData(mockData.ppm);
@@ -339,7 +341,7 @@
       const renderTabContent = () => {
         switch (activeTab) {
           case 'main': return <MainDashboard dv3={dv3Data} ppm={ppmData} kon={kontraktorData} colors={colors} setActiveTab={setActiveTab} />;
-          case 'dv3': return <DV3Dashboard data={dv3Data} updater={updateSheetData} deleter={deleteSheetData} adder={addSheetData} setter={setDv3Data} colors={colors} />;
+          case 'dv3': return <DV3Dashboard data={dv3Data} updater={updateSheetData} deleter={deleteSheetData} adder={addSheetData} setter={setDv3Data} colors={colors} refresh={fetchData} />;
           case 'ppm': return <PPMDashboard data={ppmData} updater={updateSheetData} deleter={deleteSheetData} adder={addSheetData} setter={setPpmData} colors={colors} />;
           case 'kontraktor': return <KontraktorDashboard data={kontraktorData} updater={updateSheetData} deleter={deleteSheetData} adder={addSheetData} setter={setKontraktorData} colors={colors} senarai={senaraiKontraktor} />;
           case 'tetapan': return <Tetapan settings={settings} setSettings={setSettings} senarai={senaraiKontraktor} kontraktorData={kontraktorData} adder={addSheetData} setter={setSenaraiKontraktor} />;
@@ -569,11 +571,12 @@
       );
     };
 
-    const EditableTable = ({ title, data, columns, onSave, onDelete, onAddClick }) => {
+    const EditableTable = ({ title, data, columns, onSave, onDelete, onAddClick, onRowEdit, hideDelete, editTitle }) => {
       const [editingId, setEditingId] = useState(null);
       const [editForm, setEditForm] = useState({});
 
       const startEdit = (row) => {
+        if (onRowEdit) { onRowEdit(row); return; } // mod pop-up: tiada edit sebaris
         setEditingId(row.id || row._rowNumber);
         const initialForm = { ...row };
         // Setkan nilai permulaan 0 untuk nombor supaya pengguna taip tambahan (delta)
@@ -649,8 +652,8 @@
                           </>
                         ) : (
                           <>
-                            <button onClick={() => startEdit(row)} className="text-blue-600 hover:text-blue-800 p-1 bg-blue-100 rounded-full dark:bg-blue-900/30 dark:text-blue-400" title="Kemaskini Tambahan"><Icon name="Edit2" size={16}/></button>
-                            <button onClick={() => onDelete(row._rowNumber)} className="text-red-600 hover:text-red-800 p-1 bg-red-100 rounded-full dark:bg-red-900/30 dark:text-red-400" title="Padam"><Icon name="Trash2" size={16}/></button>
+                            <button onClick={() => startEdit(row)} className="text-blue-600 hover:text-blue-800 p-1 bg-blue-100 rounded-full dark:bg-blue-900/30 dark:text-blue-400" title={editTitle || "Kemaskini Tambahan"}><Icon name="Edit2" size={16}/></button>
+                            {!hideDelete && <button onClick={() => onDelete(row._rowNumber)} className="text-red-600 hover:text-red-800 p-1 bg-red-100 rounded-full dark:bg-red-900/30 dark:text-red-400" title="Padam"><Icon name="Trash2" size={16}/></button>}
                           </>
                         )}
                       </td>
@@ -964,9 +967,175 @@
     };
 
     // ==========================================
+    // POP-UP KEMASKINI 12 BULAN (DV3)
+    // ==========================================
+    const DV3MonthModal = ({ gid, tahun, penyenggara, data, onClose, refresh }) => {
+      const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
+      const cariRekod = (bulan) => data.find(d =>
+        String(d.Tahun) === String(tahun) && norm(d.Penyenggara) === norm(penyenggara) && norm(d.Bulan) === norm(bulan)
+      );
+      const daripadaRekod = (r) => r
+        ? { takSiap: String(Number(r['Tak Siap']) || 0), siap: String(Number(r['Siap']) || 0), batal: String(Number(r['Batal']) || 0) }
+        : { takSiap: '0', siap: '0', batal: '0' };
+
+      const [form, setForm] = useState(() => {
+        const f = {};
+        SenaraiBulan.forEach(b => { f[b] = daripadaRekod(cariRekod(b)); });
+        return f;
+      });
+      const [busy, setBusy] = useState(false);
+
+      const num = (v) => { const n = Number(v); return isFinite(n) ? n : NaN; };
+      const setField = (b, k, v) => setForm({ ...form, [b]: { ...form[b], [k]: v } });
+
+      const jumlahBulan = (b) => (num(form[b].takSiap) || 0) + (num(form[b].siap) || 0) + (num(form[b].batal) || 0);
+      const jumlahTahun = SenaraiBulan.reduce((a, b) => a + jumlahBulan(b), 0);
+
+      const hantar = async (payload) => {
+        const res = await fetch(APPSCRIPT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(`Ralat HTTP: ${res.status}`);
+        let out;
+        try { out = JSON.parse(await res.text()); } catch (e) { throw new Error('Respon pelayan bukan JSON.'); }
+        if (!out || !out.success) throw new Error((out && out.error) || 'Respon tidak berjaya');
+      };
+
+      const handleSimpan = async () => {
+        // Sahkan input
+        for (const b of SenaraiBulan) {
+          for (const k of ['takSiap', 'siap', 'batal']) {
+            const n = num(form[b][k]);
+            if (isNaN(n) || n < 0) { alert(`Nilai tidak sah pada ${b}. Gunakan nombor 0 atau lebih.`); return; }
+          }
+        }
+        // Tentukan operasi (bandingkan dengan rekod semasa dalam Sheet)
+        const kemaskini = [], tambah = [];
+        SenaraiBulan.forEach(b => {
+          const ts = num(form[b].takSiap) || 0, s = num(form[b].siap) || 0, bt = num(form[b].batal) || 0;
+          const rec = cariRekod(b);
+          if (rec) {
+            const sama = (Number(rec['Tak Siap']) || 0) === ts && (Number(rec['Siap']) || 0) === s && (Number(rec['Batal']) || 0) === bt;
+            if (!sama) kemaskini.push({ bulan: b, rowNumber: rec._rowNumber, data: { 'Tak Siap': ts, 'Siap': s, 'Batal': bt, 'Jumlah Doket': ts + s + bt } });
+          } else if (ts + s + bt > 0) {
+            tambah.push({ bulan: b, data: { Tahun: tahun, Bulan: b, Penyenggara: penyenggara, 'Tak Siap': ts, 'Siap': s, 'Batal': bt, 'Jumlah Doket': ts + s + bt } });
+          }
+        });
+        if (kemaskini.length + tambah.length === 0) { alert('Tiada perubahan untuk disimpan.'); return; }
+
+        setBusy(true);
+        const gagal = [];
+        // Kemaskini dahulu (nombor baris stabil), kemudian tambah baris baharu
+        for (const op of kemaskini) {
+          try { await hantar({ action: 'update', gid, rowNumber: op.rowNumber, data: op.data }); }
+          catch (e) { console.error('Ralat kemaskini', op.bulan, e); gagal.push(`${op.bulan} (${e.message})`); }
+        }
+        for (const op of tambah) {
+          try { await hantar({ action: 'add', gid, data: op.data }); }
+          catch (e) { console.error('Ralat tambah', op.bulan, e); gagal.push(`${op.bulan} (${e.message})`); }
+        }
+        await refresh(true); // segar semula senyap supaya nombor baris dan angka tepat
+        setBusy(false);
+
+        if (gagal.length === 0) {
+          alert(`Berjaya disimpan: ${kemaskini.length} bulan dikemaskini, ${tambah.length} bulan ditambah.`);
+          onClose();
+        } else {
+          alert(`Sebahagian gagal disimpan:\n- ${gagal.join('\n- ')}\n\nBulan lain telah disimpan. Pop-up dikekalkan supaya anda boleh cuba semula.`);
+        }
+      };
+
+      const handlePadamBulan = async (b) => {
+        const rec = cariRekod(b);
+        if (!rec) return;
+        if (!confirm(`Padam rekod ${b} ${tahun} bagi ${penyenggara} secara kekal dari Google Sheet?`)) return;
+        setBusy(true);
+        try {
+          await hantar({ action: 'delete', gid, rowNumber: rec._rowNumber });
+          setForm({ ...form, [b]: daripadaRekod(null) });
+          await refresh(true); // nombor baris berubah selepas padam, segar semula
+        } catch (e) {
+          console.error('Ralat padam', e);
+          alert(`Gagal memadam rekod ${b}: ${e.message}`);
+        }
+        setBusy(false);
+      };
+
+      const inputCls = "w-20 px-2 py-1 border rounded text-center dark:bg-slate-900 dark:border-slate-600 outline-none focus:ring-2 focus:ring-volt-500/40 focus:border-volt-500";
+
+      return (
+        <div className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4 print:hidden">
+          <div className="bg-white dark:bg-slate-800 rounded-lg w-full max-w-2xl shadow-xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50">
+              <div className="min-w-0">
+                <h3 className="text-lg font-display font-bold text-slate-800 dark:text-slate-100 truncate">Kemaskini DV3: {penyenggara}</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Tahun {tahun} · Nilai yang ditaip akan <strong>menggantikan</strong> nilai semasa</p>
+              </div>
+              <button onClick={onClose} disabled={busy} className="text-slate-400 hover:text-slate-600 disabled:opacity-40"><Icon name="X" size={24}/></button>
+            </div>
+            <div className="overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="text-xs uppercase bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 sticky top-0">
+                  <tr>
+                    <th className="px-4 py-2 text-left">Bulan</th>
+                    <th className="px-2 py-2 text-center">Tak Siap</th>
+                    <th className="px-2 py-2 text-center">Siap</th>
+                    <th className="px-2 py-2 text-center">Batal</th>
+                    <th className="px-2 py-2 text-center">Jumlah</th>
+                    <th className="px-2 py-2 text-center">Padam</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SenaraiBulan.map(b => {
+                    const ada = !!cariRekod(b);
+                    return (
+                      <tr key={b} className="border-b dark:border-slate-700">
+                        <td className="px-4 py-1.5 font-medium whitespace-nowrap">
+                          {b} {!ada && <span className="ml-1 text-[10px] font-normal text-slate-400">(belum ada rekod)</span>}
+                        </td>
+                        {['takSiap', 'siap', 'batal'].map(k => (
+                          <td key={k} className="px-2 py-1.5 text-center">
+                            <input type="number" min="0" step="1" value={form[b][k]} disabled={busy}
+                              onChange={(e) => setField(b, k, e.target.value)} className={inputCls} />
+                          </td>
+                        ))}
+                        <td className="px-2 py-1.5 text-center font-mono-data font-semibold">{jumlahBulan(b)}</td>
+                        <td className="px-2 py-1.5 text-center">
+                          {ada ? (
+                            <button onClick={() => handlePadamBulan(b)} disabled={busy} className="text-red-600 hover:text-red-800 p-1 bg-red-100 rounded-full dark:bg-red-900/30 dark:text-red-400 disabled:opacity-40" title={`Padam rekod ${b}`}><Icon name="Trash2" size={14}/></button>
+                          ) : <span className="text-slate-300">—</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-50 dark:bg-slate-800/60 font-semibold">
+                    <td className="px-4 py-2" colSpan={4}>Jumlah Doket Tahun {tahun}</td>
+                    <td className="px-2 py-2 text-center font-mono-data text-volt-600 dark:text-volt-400">{jumlahTahun}</td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-700 flex justify-end space-x-3">
+              <button onClick={onClose} disabled={busy} className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-200 rounded font-medium transition-colors disabled:opacity-50">Batal</button>
+              <button onClick={handleSimpan} disabled={busy} className="px-4 py-2 bg-gradient-to-r from-volt-600 to-volt-500 hover:from-volt-700 hover:to-volt-600 text-white rounded font-semibold transition-all flex items-center space-x-2 disabled:opacity-60">
+                <Icon name="Check" size={18} />
+                <span>{busy ? 'Memproses...' : 'Simpan Perubahan'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // ==========================================
     // 2. DV3 DASHBOARD TAB
     // ==========================================
-    const DV3Dashboard = ({ data, updater, deleter, adder, setter, colors }) => {
+    const DV3Dashboard = ({ data, updater, deleter, adder, setter, colors, refresh }) => {
       const GID = 2136024607; 
       
       const [filterTahun, setFilterTahun] = useState('Semua');
@@ -978,6 +1147,7 @@
       const [tBulan, setTBulan] = useState('Semua');
       const [tPeny, setTPeny] = useState('Semua');
 
+      const [monthModal, setMonthModal] = useState(null); // { tahun, penyenggara } atau null
       const [isAddModalOpen, setIsAddModalOpen] = useState(false);
       const [addForm, setAddForm] = useState({
         Tahun: new Date().getFullYear(), Bulan: 'Januari', Penyenggara: '', 'Tak Siap': 0, Siap: 0, Batal: 0
@@ -1010,6 +1180,21 @@
           return passTahun && passBulan && passPeny;
         });
       }, [data, tTahun, tBulan, tPeny]);
+
+      // Satu baris bagi setiap Tahun + Penyenggara (jumlah semua bulan mengikut penapis jadual)
+      const dv3TableRows = useMemo(() => {
+        const groups = new Map();
+        tableFiltered.forEach(d => {
+          const key = [d.Tahun, String(d.Penyenggara).trim().toLowerCase()].join('|');
+          if (!groups.has(key)) groups.set(key, { key, Tahun: d.Tahun, Penyenggara: String(d.Penyenggara).trim(), 'Tak Siap': 0, 'Siap': 0, 'Batal': 0, 'Jumlah Doket': 0 });
+          const g = groups.get(key);
+          g['Tak Siap'] += Number(d['Tak Siap']) || 0;
+          g['Siap'] += Number(d['Siap']) || 0;
+          g['Batal'] += Number(d['Batal']) || 0;
+          g['Jumlah Doket'] += Number(d['Jumlah Doket']) || 0;
+        });
+        return Array.from(groups.values()).map(g => ({ ...g, id: `dv3-${g.key}` }));
+      }, [tableFiltered]);
 
       const metrics = {
         jumlah: globalFiltered.reduce((acc, curr) => acc + (Number(curr['Jumlah Doket']) || 0), 0),
@@ -1059,11 +1244,10 @@
 
       const columns = [
         { key: 'Tahun', label: 'Tahun', type: 'text', readOnly: true },
-        { key: 'Bulan', label: 'Bulan', type: 'text', readOnly: true },
         { key: 'Penyenggara', label: 'Penyenggara', type: 'text', readOnly: true },
-        { key: 'Tak Siap', label: 'Tak Siap', type: 'number' },
-        { key: 'Siap', label: 'Siap', type: 'number' },
-        { key: 'Batal', label: 'Batal', type: 'number' },
+        { key: 'Tak Siap', label: 'Tak Siap', type: 'number', readOnly: true },
+        { key: 'Siap', label: 'Siap', type: 'number', readOnly: true },
+        { key: 'Batal', label: 'Batal', type: 'number', readOnly: true },
         { key: 'Jumlah Doket', label: 'Jumlah Doket', type: 'number', readOnly: true },
         { 
           key: 'Peratus', label: '% Siap', readOnly: true, 
@@ -1095,11 +1279,12 @@
       const handleDelete = (rowNumber) => deleter(GID, rowNumber, setter, data);
       
       const handleAddSave = () => {
-         // Padanan berdasarkan Tahun & Bulan sahaja — rekod sedia ada pada bulan
-         // yang sama akan dikemaskini (tambah), bukan cipta baris baharu.
+         // Padanan berdasarkan Tahun + Bulan + Penyenggara — rekod yang sama akan
+         // dikemaskini (tambah); penyenggara lain pada bulan sama dapat baris sendiri.
          const existingRecord = data.find(d => 
            String(d.Tahun) === String(addForm.Tahun) && 
-           String(d.Bulan).trim().toLowerCase() === String(addForm.Bulan).trim().toLowerCase()
+           String(d.Bulan).trim().toLowerCase() === String(addForm.Bulan).trim().toLowerCase() &&
+           String(d.Penyenggara).trim().toLowerCase() === String(addForm.Penyenggara).trim().toLowerCase()
          );
 
          if (existingRecord) {
@@ -1221,15 +1406,30 @@
             <div className="-mt-6">
               <EditableTable 
                 title="Jadual Rekod DV3 (Pautan ke Google Sheet)" 
-                data={tableFiltered} 
+                data={dv3TableRows} 
                 columns={columns} 
                 onSave={handleSaveEdit} 
                 onDelete={handleDelete}
                 onAddClick={() => setIsAddModalOpen(true)}
+                onRowEdit={(row) => setMonthModal({ tahun: row.Tahun, penyenggara: row.Penyenggara })}
+                hideDelete={true}
+                editTitle="Kemaskini 12 bulan"
               />
             </div>
           </div>
           
+          {/* Pop-up kemaskini 12 bulan */}
+          {monthModal && (
+            <DV3MonthModal
+              gid={GID}
+              tahun={monthModal.tahun}
+              penyenggara={monthModal.penyenggara}
+              data={data}
+              refresh={refresh}
+              onClose={() => setMonthModal(null)}
+            />
+          )}
+
           {/* Modal Tambah DV3 */}
           {isAddModalOpen && (
             <div className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4 print:hidden">
