@@ -132,7 +132,7 @@
     // =========================================================================
     // SANGAT PENTING: TUKAR URL INI KEPADA URL WEB APP APPS SCRIPT ANDA
     // =========================================================================
-    const APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbzVy4QZxURy_gBAmePw4WId3ZmlMKtzjX8wYGKwTitGYjtNyYVFHZf2x-g6nzOHuVFN/exec";
+    const APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbytiLV-DMFyvOVEjAXC0lnoMiuIy79-OkOlOCk_sEWuiO-mDWPZgd8EzAAxL54sPL4b/exec";
 
     const SenaraiBulan = ["Januari", "Februari", "Mac", "April", "Mei", "Jun", "Julai", "Ogos", "September", "Oktober", "November", "Disember"];
 
@@ -1226,7 +1226,7 @@
         return Object.keys(grouped).map(k => ({ name: k, Jumlah: grouped[k] })).sort((a,b)=>a.name - b.name);
       }, [data]);
 
-      // Jadual prestasi penyenggara DV3 (mengikut penapis atas), disusun % Siap tertinggi dahulu
+      // Jadual prestasi penyenggara DV3 (mengikut penapis atas), disusun % Siap tertinggi dahulu; % Siap = (Siap + Batal) / Jumlah Doket
       const dv3SummaryTable = useMemo(() => {
         const grouped = globalFiltered.reduce((acc, curr) => {
           const p = curr.Penyenggara || 'Tiada Nama';
@@ -1238,7 +1238,7 @@
           return acc;
         }, {});
         return Object.values(grouped).map(item => ({
-          ...item, PeratusNum: item.JumlahDoket > 0 ? ((item.Siap / item.JumlahDoket) * 100) : 0
+          ...item, PeratusNum: item.JumlahDoket > 0 ? (((item.Siap + item.Batal) / item.JumlahDoket) * 100) : 0 // % Siap = (Siap + Batal) / Jumlah Doket
         })).sort((a, b) => b.PeratusNum - a.PeratusNum);
       }, [globalFiltered]);
 
